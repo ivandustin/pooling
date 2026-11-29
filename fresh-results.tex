@@ -1,0 +1,64 @@
+\begin{table}[htbp]
+\centering\small
+\caption{Trainable parameters, with feed-forward hidden width in parentheses. For the baselines the width is per block.}
+\label{tab:sizes}
+\begin{tabular}{lrrr}
+\toprule
+Task & Pooler & Transformer & AFT-simple \\
+\midrule
+Shakespeare & 99,944 (253) & 99,967 (223) & 99,967 (223) \\
+Alice & 99,932 (247) & 99,967 (220) & 99,967 (220) \\
+Recall & 99,906 (246) & 99,838 (207) & 99,838 (207) \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering\small
+\caption{Test perplexity (lower is better): mean and sample standard deviation across three seeds.}
+\label{tab:perplexity}
+\begin{tabular}{llrrr}
+\toprule
+Corpus & Budget & Pooler & Transformer & AFT-simple \\
+\midrule
+Shakespeare & 60 seconds & \pmv{7.639}{0.112} & \pmv{8.637}{0.240} & \pmv{8.312}{0.089} \\
+Shakespeare & 10,000 updates & \pmv{7.680}{0.107} & \pmv{7.296}{0.150} & \pmv{7.400}{0.011} \\
+Alice & 60 seconds & \pmv{6.797}{0.094} & \pmv{7.136}{0.142} & \pmv{6.799}{0.127} \\
+Alice & 10,000 updates & \pmv{6.777}{0.088} & \pmv{5.630}{0.097} & \pmv{5.683}{0.051} \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering\small
+\caption{Mixed-load recall: per-key accuracy / complete-memory accuracy (\%), averaged over three seeds. Each seed uses the same 4,096 memories per load.}
+\label{tab:recall}
+\begin{tabular}{lrrrr}
+\toprule
+Budget & Pairs & Pooler & Transformer & AFT-simple \\
+\midrule
+60 seconds & 5 & 37.59 / 0.12 & 29.90 / 0.00 & 29.83 / 0.00 \\
+ & 10 & 25.83 / 0.00 & 22.29 / 0.00 & 21.93 / 0.00 \\
+ & 20 & 17.41 / 0.00 & 16.05 / 0.00 & 15.82 / 0.00 \\
+300 seconds & 5 & 99.99 / 99.93 & 29.84 / 0.00 & 30.34 / 0.00 \\
+ & 10 & 96.68 / 72.44 & 22.25 / 0.00 & 22.60 / 0.00 \\
+ & 20 & 60.77 / 0.00 & 16.41 / 0.00 & 16.70 / 0.00 \\
+10,000 updates & 5 & 40.10 / 0.16 & 29.44 / 0.00 & 29.82 / 0.00 \\
+ & 10 & 25.58 / 0.00 & 22.15 / 0.00 & 22.38 / 0.00 \\
+ & 20 & 17.50 / 0.00 & 16.52 / 0.00 & 16.61 / 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering\small
+\caption{Mean optimizer updates reached within each elapsed-time budget.}
+\label{tab:speed}
+\begin{tabular}{llrrr}
+\toprule
+Task & Budget & Pooler & Transformer & AFT-simple \\
+\midrule
+Shakespeare & 60 seconds & 10,560 & 3,180 & 3,920 \\
+Alice & 60 seconds & 10,073 & 3,347 & 3,907 \\
+Recall & 60 seconds & 9,447 & 2,607 & 3,460 \\
+Recall & 300 seconds & 44,913 & 13,347 & 17,687 \\
+\bottomrule
+\end{tabular}
+\end{table}

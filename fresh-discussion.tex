@@ -1,0 +1,9 @@
+\paragraph{Prediction.}
+At 60 seconds the pooler has the lowest mean perplexity on Shakespeare: about 12\% below the Transformer and 8\% below AFT-simple (Table~\ref{tab:perplexity}). On Alice its mean is almost identical to AFT-simple's, and both are below the Transformer. At 10,000 updates the order changes: the Transformer is best on both corpora, and the pooler trails both baselines. The pooler fits roughly 2.6--3.3 times as many updates into one minute as the baselines here. Its advantage on Shakespeare is a result about a time budget, not better prediction per update.
+
+\paragraph{Recall.}
+At 10,000 updates the pooler answers 40.10\% of five-pair queries correctly, above the query-blind reference of 30.80\%, but recalls all five values in only 0.16\% of memories. The other reference scores are 23.35\% at ten pairs and 17.77\% at twenty pairs. After five minutes the pooler answers 96.68\% of ten-pair queries correctly; complete ten-pair recall is 72.44\%, ranging from 53.05\% to 82.93\% across seeds. At twenty pairs it still answers 60.77\% of queries correctly, but never retrieves every value in a memory. High per-key accuracy and complete recall are different outcomes.
+
+Neither baseline exceeds the oracle or recalls a complete memory at the tested budgets (Table~\ref{tab:recall}). After five minutes, changing the queried key in a five-pair memory changes the top answer in 17.75\% of memories for the Transformer, 14.85\% for AFT-simple, and 100\% for the pooler. The baselines therefore usually give the same answer across keys. A changed answer alone does not establish correct lookup.
+
+At five minutes the pooler has run about 44,900 updates, versus 13,300 for the Transformer and 17,700 for AFT-simple (Table~\ref{tab:speed}). The five-minute comparison does not show what the baselines would do at 44,900 updates.

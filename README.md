@@ -1,11 +1,10 @@
-# One Vector, No Attention: Language Prediction with One Minute of CPU Training
+# One Vector, Shared Weights: A Pooling Model for Prediction and Recall
 
-Research preprint by Ivan Dustin Bilon. We compare a simple pooling model with a small Transformer on next-character prediction and synthetic recall.
+Research paper by Ivan Dustin Bilon. The default model pools context into one vector and shares part of its input embedding table with a normalized output readout. The experiments compare it with a two-block Transformer and AFT-simple.
 
-- [Read the draft PDF](last-token-pooling.pdf)
-- [Read the LaTeX manuscript](last-token-pooling.tex)
-- [Rerun the experiments](anc/README.md)
-- [AFT-simple and second-corpus comparison](anc/aft-comparison/README.md)
-- [One- and five-minute recall comparison](anc/aft-recall/README.md)
+- [Paper (PDF)](last-token-pooling.pdf)
+- [LaTeX source](last-token-pooling.tex)
+- [Reproduce the new benchmarks](anc/tied-study/README.md)
+- [Per-seed results](anc/tied-study/results.json)
 
-To make a source archive, put the four TeX files and the `anc/` directory at the root of a ZIP.
+This branch reports fresh runs. The original paper and its results remain on `main`.

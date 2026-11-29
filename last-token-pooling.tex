@@ -1,219 +1,77 @@
 \documentclass[11pt]{article}
-\usepackage[margin=1in]{geometry}
+\usepackage[hmargin=1in,vmargin=0.85in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype}
 \usepackage{amsmath,amssymb,booktabs}
 \usepackage[hidelinks]{hyperref}
-\usepackage{url}
-\title{One Vector, No Attention:\\Language Prediction with One Minute of CPU Training}
+\setcounter{topnumber}{4}
+\setcounter{totalnumber}{4}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\title{One Vector, Shared Weights:\\A Pooling Model for Prediction and Recall}
 \author{Ivan Dustin Bilon}
 \date{}
-\newcommand{\pmv}[2]{\ensuremath{#1\,\pm\,#2}}
 \newcommand{\LN}{\operatorname{LN}}
 \newcommand{\gelu}{\operatorname{GELU}}
+\newcommand{\pmv}[2]{\ensuremath{#1\,\pm\,#2}}
 \begin{document}
 \maketitle
 \begin{abstract}
-We study a small language model that adds position-aware token vectors and uses the last token to gate the sum, without token-to-token attention. With about 100,000 parameters and one minute of CPU training, the pooler attains test perplexity 7.31 on Tiny Shakespeare, compared with 8.02 for AFT-simple and 8.31 for a two-block Transformer. On Alice, AFT-simple leads at 6.48, versus 6.70 for the pooler and 6.69 for the Transformer. The pooler has the highest next-character accuracy on both texts and completes about 2.9 times as many updates as AFT-simple. The Transformer has lower perplexity in a separate 50,000-update comparison. After five minutes of training on mixed recall loads, the pooler retrieves every key in 73.67\% of ten-pair trials, but in only one of 12,288 twenty-pair trials.
+A sequence model can predict its next token from one vector rather than comparing tokens pairwise. We sum position-aware token vectors, gate the sum with the last token, and reuse part of the input embedding table to score the vocabulary. We train this pooler, a two-block Transformer, and a two-block AFT-simple model from scratch at about 100,000 parameters each. We measure character perplexity on Tiny Shakespeare and \emph{Alice's Adventures in Wonderland}, and exact key--value recall as the number of stored pairs increases. \input{fresh-abstract.tex}
 \end{abstract}
 
-\section{Introduction}
-Suppose a model reads a list of key--value pairs and then sees a key. Can it find the right value after adding the whole list into one vector? That is the trade-off we study. Summing the vectors is simple, but it may make individual associations harder to recover. Our model uses the last token to adjust the weight of each coordinate in the sum. In recall, the last token is the key being looked up. In text, it is the last character the model has seen.
+\section{A single memory vector}
+How much context survives when we keep only a sum? Character prediction tests how well that summary supports a likely next token. Associative recall asks for a specific value, where a good guess is not enough. We use both tasks to study the same architecture.
 
-Our main question is practical: if small models get one minute on the same CPU and about the same number of parameters, which makes better predictions? We also show results after the same number of updates. These are different tests because one model can fit more updates into a minute. Finally, we vary the number of stored pairs while keeping the input length fixed.
+For an observed prefix \(x_0,\ldots,x_{L-1}\), let \(E\in\mathbb{R}^{V\times d}\) be the token table and \(P\in\mathbb{R}^{C\times d}\) the absolute position table. Both are learned, and \(\odot\) denotes elementwise multiplication. The model computes
+\begin{align}
+m &= \sum_{i=0}^{L-2} \LN_{\rm mem}(P_i\odot E_{x_i}),\\
+z &= \LN_{\rm pool}(E_{x_{L-1}}\odot m),\\
+a &= \LN_{\rm hid}\bigl(\gelu(Wz+b)\bigr),\\
+\ell &= E_{:,1:h}\,a+c .
+\end{align}
+Here \(W\in\mathbb{R}^{h\times d}\), \(h\leq d\), and \(c\in\mathbb{R}^V\). In the last line, \(E_{:,1:h}\) denotes the first \(h\) columns of \(E\). The remaining columns are used only on input. There is no separate output weight matrix, and neither the rows of \(E\) nor the logits are normalized. The three LayerNorms act independently across their feature dimensions, with learned scales and biases and \(\epsilon=10^{-5}\). The last token is excluded from the sum. The implementation multiplies its embedding into each term before summing, which is equivalent in exact arithmetic.
 
-\section{Model}
-Let \(x_0,\ldots,x_{L-1}\) be an observed prefix, \(E\in\mathbb{R}^{V\times d}\) a learned token table, and \(P\in\mathbb{R}^{C\times d}\) a learned absolute position table for maximum context \(C\). Let \(\odot\) denote elementwise multiplication. The pooled representation and output logits are
-\begin{equation}
-\begin{aligned}
-u_i &= \LN_{\mathrm{mem}}(P_i\odot E_{x_i}),
-&\qquad m &= \sum_{i=0}^{L-2}u_i, \\
-z &= \LN_{\mathrm{pool}}\big(E_{x_{L-1}}\odot m\big),
-&\ell &= W_2\gelu(W_1z+b_1)+b_2.
-\end{aligned}
-\end{equation}
-The two layer normalizations act across the \(d\) channels, have separate trainable scales and biases, and use \(\epsilon=10^{-5}\). The memory normalization is shared across positions. The final token uses the same embedding table as the prefix and is excluded from the sum. The implementation multiplies each \(u_i\) by this token before the sum, which is equivalent in exact arithmetic. It does not assign a relevance score to each position or explicitly bind a key embedding to its paired value embedding.
+The parameter count is \((C+V+4)d+(d+3)h+V\). Computing the pooled vector for one prefix costs \(O(Ld)\), and the readout costs \(O(dh+Vh)\). With fixed position indices, the sum can be updated by adding one term when a new token arrives. Our experiments use full prefixes and do not time incremental generation.
 
-With hidden width \(h\), the model has \(Cd+Vd+4d+dh+h+hV+V\) parameters. Our language configuration has \(C=32\), \(V=65\), \(d=256\), and \(h=230\), totaling 99,981 parameters. For the short retrieval tasks, \(C=16\), \(V=96\), and \(h=198\), totaling 99,686. The pooled feature computation is \(O(Ld)\) for one prefix, plus \(O(dh+hV)\) for the readout. With fixed absolute indices, the sum admits an incremental form, but all timings here use the existing full-prefix implementation. We make no claim about measured incremental generation, moving relative windows, or end-to-end all-position training cost.
+The model combines multiplication and summation, operations used in hyperdimensional computing and sum-based set models \cite{kanerva,zaheer}. Absolute positions let the pooler distinguish order. Output weight tying is established in language modeling \cite{press,inan}. Associative recall is an established test of context use \cite{zoology}. Here each input has one query; at evaluation we sweep the queries one at a time, rather than predicting several values in one pass.
 
-\paragraph{Related work.}
-Deep Sets formalizes a sum-and-readout construction for sets \cite{zaheer}; learned absolute positions here make permutation of tokens across fixed positions consequential. Multiplicative binding and addition-based aggregation have precedents in hyperdimensional computing \cite{kanerva}. AFT-simple splits the computation into a weighted running average and an elementwise gate from the current token \cite{aft}. Our pooler sums normalized token--position products without learned key weights for the average. Related efficient sequence models use linearized attention to summarize past keys and values \cite{katharopoulos}, and BASED studies the recall-throughput trade-off using linear and sliding-window attention \cite{based}. Our model differs by using normalized position--token products and a single channelwise query gate rather than a pairwise score or key--value memory matrix. Our synthetic tasks are inspired by the recall questions raised in Zoology \cite{zoology}; they are not scores on its published benchmark. The contribution here is an empirical characterization of this particular design, not a claim that binding, sum pooling, or the recall-efficiency trade-off is new.
+\section{Comparison}
+\paragraph{Models.}
+The Transformer uses two causal pre-normalized residual blocks with width 64, four attention heads, sinusoidal positions, and GELU feed-forward layers \cite{vaswani}. The AFT-simple baseline replaces attention with a causal, channelwise weighted average of values gated by the current token \cite{aft}; it uses the same two-block scaffold and parameter count as the Transformer. Both baselines apply a final normalization and an untied linear readout to the last position. Within each task, trainable parameter counts differ by at most 68 (Table~\ref{tab:sizes}). The pooler has \(d=280\) on text and \(d=256\) on recall; the task-specific hidden widths are chosen under the parameter budget.
 
-\section{Language prediction with equal elapsed time}
-\paragraph{Data and baseline.}
-We use the Tiny Shakespeare text distributed with \texttt{char-rnn} \cite{shakespeare}, with a contiguous 80/10/10 train/validation/test split and a 65-character vocabulary. Contexts contain 32 characters and predict only the next one. Training windows are randomly sampled within the training split. Both models use the same 4,096 sampled test windows, which may overlap. As a check on the sampled result, we also evaluate the saved checkpoints on every valid window in the same test split. The baseline is a two-block causal pre-layer-normalized Transformer \cite{vaswani} with width 64, four heads, fixed sinusoidal positions, and one GELU feed-forward layer of width 223 per block. It has 99,967 trainable parameters.
+\paragraph{Training.}
+Every model starts from fresh random weights. We use seeds 3--5, Adam (learning rate \(3\times 10^{-4}\), \(\beta_1=0.9\), \(\beta_2=0.999\), \(\epsilon=10^{-8}\)), and batches of 64. Within a task and seed, all models receive prefixes of the same training stream. One experiment runs at a time on a cloud CPU (AMD EPYC 9V74, nine logical CPUs available), rotating model order by seed. Elapsed wall-clock training time includes batch generation, input transfer, and synchronized updates in chunks of 20; compilation, discarded warm-up, and evaluation are excluded. Each timed result is the first completed chunk at or beyond its budget. At 10,000 updates, all models have seen the same examples within each seed. This compares equal training exposure, not equal compute.
 
-\paragraph{Timing protocol.}
-Both models start from random initialization and use Adam (learning rate \(3\times10^{-4}\), \(\beta_1=0.9\), \(\beta_2=0.999\), \(\epsilon=10^{-8}\)), batch size 64, with no learning-rate schedule or weight decay. Within each seed the models receive prefixes of the same random stream of training windows. Runs execute serially on one Linux VM with an AMD EPYC 9V74 host CPU and nine logical CPUs available to the process; JAX uses its CPU backend. Model order reverses for seed 1. The timer includes data generation, input transfer, and synchronized Adam updates in compiled chunks of 20. Compilation, a discarded warm-up update chunk, and held-out evaluation are outside the timer. Training ends at the first completed chunk at or after 60 seconds. We report the final checkpoint, not the best observed checkpoint.
+\paragraph{Text.}
+We use Tiny Shakespeare \cite{shakespeare} and the Project Gutenberg edition of \emph{Alice's Adventures in Wonderland} \cite{alice}, with contiguous 80/10/10 splits. Each input has 32 characters and one next-character target. Training windows are sampled with replacement. Shakespeare uses the corpus vocabulary; Alice uses the training vocabulary plus an unknown-character symbol. We score every window contained in the test split: 111,508 for Shakespeare and 14,403 for Alice.
 
-\begin{table}[htbp]
-\centering\small
-\caption{Equal-time language comparison. Mean \(\pm\) sample standard deviation across seeds 0--2. Accuracy deviations are in percentage points; lower perplexity is better.}
-\label{tab:equal}
-\begin{tabular}{lrrrr}
-\toprule
-Model & Seconds & Updates & Accuracy (\%) & Perplexity \\
-\midrule
-Learned-norm pooler & 60.06 & 14,287 & \pmv{43.11}{0.37} & \pmv{7.40}{0.10} \\
-Causal Transformer & 60.07 & 6,340 & \pmv{40.32}{0.50} & \pmv{7.68}{0.13} \\
-\bottomrule
-\end{tabular}
-\end{table}
+\paragraph{Recall.}
+Each example contains 5, 10, or 20 pairs with equal probability. Keys are distinct draws from 32 symbols; values are independent draws from 16 other symbols. Keys and values alternate, and the query is a uniformly sampled stored key placed last in the 41-token input. All models score the full 96-symbol vocabulary. Padding fills the unused positions between the pairs and the query and remains visible to every model. At test time we ask every key in the same 4,096 new memories per load. We report both the fraction of keys answered correctly and the fraction of memories with every answer correct. An oracle that always returns the most frequent stored value sets the per-key ceiling for predictions that stay fixed across queries within a memory. We also measure how often changing the query changes the top prediction.
 
-The pooler completes 2.25 times as many updates and improves held-out accuracy by 2.78 percentage points (computed before rounding). Its perplexity is lower in each of the three paired runs: 7.28 vs. 7.54, 7.42 vs. 7.76, and 7.48 vs. 7.75. The comparison matches elapsed time, not floating-point operations, and does not isolate the source of the speed difference.
+\section{Results}
+\input{fresh-results.tex}
+\input{fresh-discussion.tex}
 
-\paragraph{Check on the full test split.} We independently reload all six saved checkpoints, verify that they reproduce the sampled results, and score every valid context and target in the same test split (111,508 windows). The pooler reaches \pmv{43.12}{0.37}\% accuracy and \pmv{7.31}{0.02} perplexity, versus \pmv{40.50}{0.38}\% and \pmv{7.71}{0.03} for the Transformer. The pooler leads in each seed. This check removes dependence on which windows were sampled, but it is not a test on a second corpus.
+\section{Limitations}
+The two English corpora are small, with overlapping test windows. Recall uses synthetic pairs at loads seen during training; the results do not establish recall on natural text or at unseen loads. More pairs also mean fewer padding positions. The experiments compare complete architectures under shared optimizer settings; they do not isolate tying, normalization, or parameter allocation. CPU timings cover one implementation per model on one machine. The text benchmark gives one target per window for every model; it does not test training that predicts at every position in one pass.
 
-\subsection{Three models on two texts}
-We train fresh models under the same one-minute protocol on Tiny Shakespeare and on \emph{Alice's Adventures in Wonderland} \cite{alice}. The second corpus contains 144,348 characters after removing the Project Gutenberg front and back matter and normalizing line endings. We use a contiguous 80/10/10 split, a training vocabulary plus an unknown-character symbol, and score all 14,403 valid test windows. The Shakespeare split and vocabulary are unchanged. All three models are run again for each seed on the same CPU, with model order rotated across seeds. We report these new runs separately from Table~\ref{tab:equal}; timing across the two sessions is not a controlled comparison.
-
-The AFT-simple baseline uses the causal mixer of Zhai et al. in the same two-block pre-normalized residual design as our Transformer. At each position it weights each value channel by the exponential of the corresponding key channel, computes the normalized average up to that position, then multiplies it by a sigmoid gate from the current token. It has the same projection shapes, fixed sinusoidal positions, and parameter count as the softmax baseline. This comparison uses our small-model setup, not the original AFT training protocol. Model sizes range from 99,951 to 99,981 parameters.
-
-\input{aft-table.tex}
-
-\begin{samepage}
-The pooler has lower perplexity than AFT-simple on Shakespeare in all three seeds, and higher perplexity on Alice in all three seeds. It has the highest mean accuracy on both texts, so its top guesses can be right more often even when its probabilities are worse overall. It completes about 2.9 times as many updates as AFT-simple on both texts.
-
-\end{samepage}
-
-\section{Fixed-update reference and short recall}
-The fixed-update experiments use the same optimizer and batch size, train each task separately, and evaluate seeds 0--2 after 50,000 updates. For indexed copying, the final token requests one of 15 preceding positions. The single- and multi-query recall tasks use five distinct keys drawn from 32 key symbols with values drawn independently from 16 value symbols. Single-query examples predict one associated value. Multi-query examples use prefixes of lengths 11, 13, and 15; prior correct answers are provided, and scores average individual answers. Each synthetic test has 16,384 sequences. The Transformer reference in this set has feed-forward width 200 and has 98,032 retrieval and 94,033 language parameters, so it is not exactly the model from Table~\ref{tab:equal}. These runs do not show what happens when the equal-time runs are continued.
-
-\begin{table}[htbp]
-\centering\small
-\caption{Fixed-update reference (50,000 steps). Three-seed means and sample standard deviations. Rounded near-perfect scores need not indicate zero errors.}
-\label{tab:steps}
-\begin{tabular}{lrr}
-\toprule
-Metric & Learned-norm & Transformer \\
-\midrule
-Position copying (\%) & \pmv{99.99}{0.01} & 100.00 \\
-Single-query recall (\%) & \pmv{99.99}{0.01} & 100.00 \\
-Multi-query recall (\%) & \pmv{99.999}{0.001} & 100.00 \\
-Character accuracy (\%) & \pmv{46.93}{0.62} & \pmv{46.63}{0.72} \\
-Character perplexity & \pmv{6.92}{0.13} & \pmv{6.69}{0.12} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\section{Recall under increased memory load}
-\label{sec:stress}
-Each training example contains 5, 10, or 20 key--value pairs, chosen uniformly. Every input has 41 tokens: the pairs come first, followed by padding and then the query. Keys are drawn without replacement from 32 symbols, values are drawn independently from 16 disjoint symbols, and the query selects a stored key uniformly. Input length and query position stay fixed, so increasing the load also reduces padding. The evaluated loads occur in training.
-
-We train the pooler (99,732 parameters), AFT-simple, and the Transformer (99,838 each) from scratch for 60 seconds each. The models see padding tokens, use the same timing protocol as the language trials, and receive the same training stream within each seed; faster models see more examples. At each load and for each seed, we ask every key in the same 4,096 held-out memories. We report the fraction of keys answered correctly and the fraction of memories with every key right. A rule that ignores the query picks the most common stored value, breaking ties by lowest symbol index. In a separate 3,000-update comparison, neither the pooler nor the Transformer showed reliable recall (Appendix~\ref{app:early-recall}).
-
-\input{timed-recall-table.tex}
-
-At five pairs, the pooler scores 42.38\%, 69.15\%, and 63.79\% across seeds, all above the 30.74\% no-query rule. It recalls all five pairs in 0.22\% to 8.23\% of memories, depending on seed (4.57\% on average). At ten and twenty pairs, no model gets every answer right in any tested memory. The pooler's mean per-key lead over the no-query rule is only 0.90 percentage points at twenty pairs, with one seed below the rule. The pooler completes 12,120 updates on average, versus 4,047 for AFT-simple and 3,447 for the Transformer. This is evidence about what the models learn in a minute, not what they can learn after equal updates or longer training.
-
-\paragraph{Five-minute follow-up.}
-We repeat the same experiment from scratch for 300 seconds per model and seed, with the same training streams and held-out examples. Table~\ref{tab:timed-recall-five} gives the results. At ten pairs, the pooler gets every key right in 70.73\% to 76.34\% of memories per seed. At twenty, it succeeds once across three seeds, each evaluated on the same 4,096 memories. AFT-simple and the Transformer remain near the no-query rule at all loads and do not recover a complete memory on any trial. The pooler averages 59,067 updates, compared with 20,400 for AFT-simple and 16,180 for the Transformer.
-
-
-\begin{table}[htbp]
-\centering\small
-\caption{Recall after 300 seconds: mean per-key accuracy (\%) over three seeds, with sample standard deviations in percentage points. The last column counts a memory only when the pooler gets every key right. AFT-simple and the Transformer score zero on that measure at all three loads. Values for the no-query rule are unchanged from Table~\ref{tab:timed-recall}.}
-\label{tab:timed-recall-five}
-\begin{tabular}{rrrrr}
-\toprule
-Pairs & Pooler & AFT-simple & Transformer & Pooler, all keys \\
-\midrule
-5 & \pmv{99.99}{0.00} & \pmv{30.60}{0.16} & \pmv{30.11}{0.08} & \pmv{99.93}{0.02} \\
-10 & \pmv{96.92}{0.25} & \pmv{23.13}{0.12} & \pmv{22.60}{0.11} & \pmv{73.67}{2.82} \\
-20 & \pmv{62.38}{3.27} & \pmv{17.05}{0.04} & \pmv{16.47}{0.18} & \pmv{0.01}{0.01} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{What explains the Transformer's weak mixed-load recall?}
-We vary the training loads and padding separately. The first two controls train from scratch for 300 seconds per seed with the same model sizes, Adam settings, and batch size as the mixed-load comparison. The final control matches updates instead of time.
-
-\paragraph{Training on five pairs only.}
-We train the pooler and Transformer on five pairs every time. At test time, we use exactly the same five-pair memories as in the mixed-load comparison, with padding still visible and the query in the same position. Table~\ref{tab:fixed-five} shows that the Transformer can learn this padded task: it gets every key right in 98.28\% of memories when trained only on five pairs, compared with none after mixed-load training. The pooler is already close to 100\% in both settings.
-
-\begin{table}[htbp]
-\centering\small
-\caption{Five-pair recall after 300 seconds of training. All rows use the same test memories. Results are means over three seeds, with sample standard deviations in percentage points. Each seed tests 4,096 memories.}
-\label{tab:fixed-five}
-\begin{tabular}{llrr}
-\toprule
-Model & Training pairs & Per key (\%) & All keys right (\%) \\
-\midrule
-Pooler & 5, 10, or 20 & \pmv{99.99}{0.00} & \pmv{99.93}{0.02} \\
-Pooler & 5 only & \pmv{99.99}{0.01} & \pmv{99.97}{0.06} \\
-Transformer & 5, 10, or 20 & \pmv{30.11}{0.08} & 0.00 \\
-Transformer & 5 only & \pmv{99.65}{0.60} & \pmv{98.28}{2.97} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-In the same five minutes, the Transformer sees about 1.03~million five-pair examples per seed when trained only on five pairs, versus 0.35~million in the mixed runs. We count examples by replaying the data generator with the original seeds and update counts. The mixed runs give the Transformer less five-pair practice and also train it on the other loads.
-
-\paragraph{Hiding padding from attention.}
-In a separate Transformer-only control, we keep the mixed training loads and all 41 positions, but disallow attention to padding tokens in both blocks. At 5, 10, and 20 pairs, mean per-key accuracy changes from 30.11\%, 22.60\%, and 16.47\% to 30.14\%, 22.66\%, and 16.39\%, respectively. No seed recovers a complete memory at any load. Masking padding alone does not fix mixed-load recall in this setup.
-
-\paragraph{Same five-pair practice.}
-We start the Transformer from the same weights and replay the same mixed batches for the same number of updates. Only errors on five-pair examples count, and we still divide the loss by 64. The Transformer gets exactly as much five-pair practice as in the mixed run. Per-key accuracy falls from \pmv{30.11}{0.08}\% to \pmv{28.62}{0.28}\%. It recalls one complete memory across three seeds, each tested on the same 4,096 memories. Removing the other loads from the loss does not restore reliable recall. It also changes the size and variability of the gradient, so this test does not rule out interference.
-
-\section{Limitations and conclusion}
-The language results cover only two small English texts. Test windows overlap, and variation across three seeds cannot tell us how the models would compare on new text collections. Model variants were selected through prior exploratory experiments on related tasks. The speed result is measured for particular JAX implementations on one CPU environment with next-character-only supervision; use of accelerator kernels, all-position supervision, or different model widths may change the ranking. The recall experiments use synthetic keys and values, and the multi-query results use teacher forcing. The recall scores measure performance within the tested budgets, not the largest load each model can learn. The shared optimizer settings also do not establish how the models compare after separate tuning.
-
-\begin{samepage}
-\paragraph{Conclusion.}
-The pooler makes more updates per second in these CPU tests, but whether that gives it lower perplexity depends on the text and baseline. It reliably retrieves short associations in the tested setup, but high per-key accuracy can still hide failures to recover a complete memory.
-
-\end{samepage}
-
-\section*{Reproducibility}
-The implementations and fixed-update run records are in the \href{https://github.com/ivandustin/llm/tree/002ccabcb90cef25ab25678a90fea81e36876651}{public source repository at commit \texttt{002ccab}}. The ancillary files accompanying the \LaTeX{} source include the experiment scripts, per-seed results, saved language checkpoints, and exact commands. The ancillary folders include the two-corpus comparison, the three-way recall comparison at one and five minutes, and the follow-up controls. The CPU runs used Python 3.12, JAX/JAXlib 0.10.1, Flax 0.12.7, Optax 0.2.6, and NumPy 2.3.4.
+\paragraph{Reproducibility.}
+The \href{https://github.com/ivandustin/pooling/tree/dev/tied-norm-paper/anc/tied-study}{\texttt{anc/tied-study}} directory contains the benchmark, run configuration, per-seed results, and table generator.
 
 \paragraph{Use of generative AI.}
-OpenAI's ChatGPT helped draft and revise the manuscript, write experiment and analysis scripts, run additional evaluations, and summarize the results. The author is responsible for the manuscript and its claims.
-
-\appendix
-\section{Early mixed-load recall at equal updates}
-\label{app:early-recall}
-We train the pooler and Transformer separately from the timed runs, on the same task with the same Adam settings and batch size. At 3,000 updates, each has seen 192,000 training examples per seed. The single-query test uses 16,384 held-out examples per load, shared across models and seeds.
-
-\input{recall-table.tex}
-
-At 3,000 updates we also ask every key in the first 4,096 held-out memories per load. The rerun reproduces the single-query scores. Across three seeds, neither model answers every key in any memory. At five pairs, mean per-key accuracy is 30.84\% for the pooler and 30.06\% for the Transformer, versus 30.74\% for the no-query rule on this set. Both models change some answers when the query changes, but neither reliably retrieves the correct values.
-
-\section{Weight tying at fixed hidden width}
-\label{app:weight-tying}
-We compare three readouts at the same hidden width within each task: an untied output matrix, an output matrix tied to the first $h$ coordinates of the input embeddings, and the same tied readout with learned LayerNorm after GELU, before the vocabulary projection. Here $h$ is the hidden width. The untied output matrix starts as a copy of the tied weights and is then trained separately. The two tied variants start from the same shared weights; LayerNorm changes the hidden activations from the first forward pass. We use three paired seeds, Adam ($3\times10^{-4}$), and batches of 64.
-
-Hidden widths are 207 for Shakespeare, 198 for Alice, and 181 for mixed recall. In untied, tied, and tied-with-LayerNorm order, parameter counts are 99,967 / 86,512 / 86,926 for Shakespeare, 99,727 / 85,669 / 86,065 for Alice, and 100,085 / 82,709 / 83,071 for recall. LayerNorm adds $2h$ parameters for scale and bias.
-
-\begin{table}[htbp]
-\centering\small
-\caption{Mean test perplexity over three seeds at fixed updates. Shakespeare uses 4,096 sampled test windows; Alice uses all 14,403. Lower is better.}
-\label{tab:weight-tying}
-\begin{tabular}{lrrrr}
-\toprule
-Corpus & Updates & Untied & Tied & Tied + LayerNorm \\
-\midrule
-Shakespeare & 10,000 & 7.711 & 7.879 & 7.832 \\
-Shakespeare & 50,000 & 6.984 & 7.026 & 6.618 \\
-Alice       & 10,000 & 6.617 & 6.747 & 6.753 \\
-Alice       & 50,000 & 10.190 & 8.549 & 9.772 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-At 50,000 updates, tied with LayerNorm has the lowest perplexity on Shakespeare, and plain tying has the lowest on Alice. On Alice, all three worsen from 10,000 to 50,000 updates.
-
-On mixed recall, each load uses the same 4,096 held-out memories per seed. At 10,000 updates, complete recall is below 1\% for five pairs and zero for ten and twenty pairs in all three variants. At 50,000 updates, all three exceed 99.7\% on five pairs. On ten pairs, complete recall is 80.8\% untied, 57.4\% tied, and 82.3\% tied with LayerNorm. Adding LayerNorm improves this result over plain tying in all three seeds. On twenty pairs, per-key accuracy is 70.2\%, 56.3\%, and 64.8\%, respectively, while complete recall stays below 0.1\%. We did not test LayerNorm on the untied readout, so these results do not show whether its benefit is specific to tying.
+OpenAI's ChatGPT helped draft the manuscript and prepare and run the benchmarks. The author is responsible for the manuscript and its claims.
 
 \begin{thebibliography}{9}
-\bibitem{vaswani} A. Vaswani et al. Attention is all you need. \emph{NeurIPS}, 2017. \url{https://arxiv.org/abs/1706.03762}
-\bibitem{zaheer} M. Zaheer et al. Deep sets. \emph{NeurIPS}, 2017. \url{https://arxiv.org/abs/1703.06114}
-\bibitem{kanerva} P. Kanerva. Hyperdimensional computing: An introduction to computing in distributed representation with high-dimensional random vectors. \emph{Cognitive Computation}, 1:139--159, 2009. \url{https://doi.org/10.1007/s12559-009-9009-8}
-\bibitem{katharopoulos} A. Katharopoulos et al. Transformers are RNNs: Fast autoregressive Transformers with linear attention. \emph{ICML}, 2020. \url{https://proceedings.mlr.press/v119/katharopoulos20a.html}
-\bibitem{based} S. Arora et al. Simple linear attention language models balance the recall-throughput tradeoff. \emph{ICML}, 2024. \url{https://proceedings.mlr.press/v235/arora24a.html}
-\bibitem{zoology} S. Arora et al. Zoology: Measuring and improving recall in efficient language models. \emph{ICLR}, 2024. \url{https://arxiv.org/abs/2312.04927}
-\bibitem{shakespeare} A. Karpathy. Tiny Shakespeare dataset. \texttt{char-rnn} repository. \url{https://github.com/karpathy/char-rnn/tree/master/data/tinyshakespeare}
-\bibitem{aft} S. Zhai et al. An Attention Free Transformer. \emph{arXiv:2105.14103}, 2021. \url{https://arxiv.org/abs/2105.14103}
-\bibitem{alice} L. Carroll. Alice's Adventures in Wonderland. Project Gutenberg eBook no. 11. \url{https://www.gutenberg.org/ebooks/11}
+\bibitem{vaswani} A. Vaswani et al. \href{https://arxiv.org/abs/1706.03762}{Attention is all you need}. \emph{NeurIPS}, 2017.
+\bibitem{aft} S. Zhai et al. \href{https://arxiv.org/abs/2105.14103}{An attention free Transformer}. 2021.
+\bibitem{zaheer} M. Zaheer et al. \href{https://arxiv.org/abs/1703.06114}{Deep sets}. \emph{NeurIPS}, 2017.
+\bibitem{kanerva} P. Kanerva. \href{https://doi.org/10.1007/s12559-009-9009-8}{Hyperdimensional computing}. \emph{Cognitive Computation}, 1:139--159, 2009.
+\bibitem{press} O. Press and L. Wolf. \href{https://aclanthology.org/E17-2025/}{Using the output embedding to improve language models}. \emph{EACL}, 2017.
+\bibitem{inan} H. Inan, K. Khosravi, and R. Socher. \href{https://arxiv.org/abs/1611.01462}{Tying word vectors and word classifiers: A loss framework for language modeling}. \emph{ICLR}, 2017.
+\bibitem{zoology} S. Arora et al. \href{https://proceedings.iclr.cc/paper_files/paper/2024/hash/448fc91f669c15d10364ee01d512cc10-Abstract-Conference.html}{Zoology: Measuring and improving recall in efficient language models}. \emph{ICLR}, 2024.
+\bibitem{shakespeare} A. Karpathy. \href{https://github.com/karpathy/char-rnn/tree/master/data/tinyshakespeare}{Tiny Shakespeare dataset}. \texttt{char-rnn}.
+\bibitem{alice} L. Carroll. \href{https://www.gutenberg.org/ebooks/11}{Alice's Adventures in Wonderland}. Project Gutenberg eBook no. 11.
 \end{thebibliography}
 \end{document}
