@@ -1,6 +1,6 @@
 # Tied, normalized pooler benchmark
 
-This is the fresh comparison for the development paper. All three models start from random weights. No earlier scores or checkpoints are loaded. Helper code for the baselines and data routines is shared with the earlier experiment.
+This comparison uses tied input and output weights for all three models. The Transformer and AFT-simple retain a separate output bias and use the saved weights to widen their feed-forward layers. All three models start from random weights. No earlier scores or checkpoints are loaded. Helper code for the baselines and data routines is shared with the earlier experiment.
 
 Run on Linux from the pooling checkout:
 

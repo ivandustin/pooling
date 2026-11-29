@@ -13,12 +13,14 @@ import optax
 from flax import nnx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "aft-recall"))
-from compare_recall import bank as recall_bank, make as recall_baseline, check_examples
-from language_comparison import full_score, load_data, make as language_baseline, sanity
+from compare_recall import bank as recall_bank, check_examples
+from language_comparison import AFTBlock, full_score, load_data, sanity
 from recall_data import CONTEXT, VOCAB, LOADS, all_keys, examples
 from experiments.benchmark import count
+from experiments.capabilities import ProbeTransformer
 from experiments.last_token_probe import TokenInteraction
 from experiments.longer_training_100k import training_batch
+from experiments.positional_encoding import SinusoidalPositions
 from experiments.speed_benchmark import compiled_training
 
 NAMES = ("pooler", "transformer", "aft_simple")
@@ -36,6 +38,40 @@ class TiedReadout(nnx.Module):
 
     def __call__(self, h):
         return self.norm(h) @ self.token.embedding[...][:, :self.hidden].T + self.bias[...]
+
+
+class SharedReadout(nnx.Module):
+    """Use the full input table to score the already-normalized last state."""
+    def __init__(self, token, bias):
+        self.token = token
+        self.bias = bias
+
+    def __call__(self, h):
+        return self.token.attend(h) + self.bias[...]
+
+
+def make_baseline(name, context, vocab, seed):
+    width = 64
+
+    def build(hidden):
+        model = ProbeTransformer(vocab, context, width, nnx.Rngs(seed),
+                                 depth=2, ff_hidden=hidden)
+        model.position = SinusoidalPositions(width)
+        if name == "aft_simple":
+            rng = nnx.Rngs(seed)
+            model.token = nnx.Embed(vocab, width, rngs=rng)
+            model.blocks = nnx.List([AFTBlock(width, hidden, rng) for _ in range(2)])
+            model.norm = nnx.LayerNorm(width, rngs=rng)
+        model.head = SharedReadout(model.token, model.head.bias)
+        assert model.head.token is model.token
+        return model
+
+    base = count(build(1))
+    per_unit = 2 * (2 * width + 1)
+    hidden = 1 + (100_000 - base) // per_unit
+    model = build(hidden)
+    assert count(model) == base + (hidden - 1) * per_unit
+    return model, hidden
 
 
 def make_pool(context, vocab, seed, width):
@@ -69,6 +105,7 @@ def main():
     cfg = dict(
         datasets={k: m | {"vocab": v} for k, (_, v, m) in corpora.items()},
         batch=BATCH, chunk=CHUNK, lr=LR, seeds=[3] if args.smoke else list(SEEDS),
+        baseline_readout="tied_with_bias",
         language_context=32, recall_context=CONTEXT, recall_vocab=VOCAB, recall_loads=list(LOADS),
         recall_test_seed_base=431900, recall_train_seed_base=431000, smoke=args.smoke,
         language_seconds=60, recall_seconds=[60, 300], fixed_updates=10000,
@@ -108,8 +145,7 @@ def main():
                 if name == "pooler":
                     model, hidden = make_pool(context, vocab, seed, width)
                 else:
-                    model, hidden = (recall_baseline(name, seed) if is_recall
-                                     else language_baseline(name, vocab, seed))
+                    model, hidden = make_baseline(name, context, vocab, seed)
                 params = count(model)
                 assert 99_000 <= params <= 100_000, (task, name, params)
                 train_seed = 431000 + seed if is_recall else seed
