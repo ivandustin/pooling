@@ -1,9 +1,14 @@
 \documentclass[11pt]{article}
-\usepackage[margin=1in]{geometry}
+\usepackage[hmargin=1in,vmargin=0.85in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype}
 \usepackage{amsmath,amssymb,booktabs}
 \usepackage[hidelinks]{hyperref}
+\setcounter{topnumber}{4}
+\setcounter{totalnumber}{4}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
 \title{One Vector, Shared Weights:\\A Pooling Model for Prediction and Recall}
 \author{Ivan Dustin Bilon}
 \date{}
@@ -13,7 +18,7 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-A sequence model can predict its next token from one vector rather than comparing tokens pairwise. We sum position-aware token vectors, gate the sum with the last token, and reuse part of the input embedding table to score the vocabulary. Learned LayerNorm is applied to the hidden activations before this shared projection. We train this pooler, a two-block Transformer, and a two-block AFT-simple model from scratch at about 100,000 parameters each. We measure character perplexity on Tiny Shakespeare and \emph{Alice's Adventures in Wonderland}, and exact key--value recall as the number of stored pairs increases. \input{fresh-abstract.tex}
+A sequence model can predict its next token from one vector rather than comparing tokens pairwise. We sum position-aware token vectors, gate the sum with the last token, and reuse part of the input embedding table to score the vocabulary. We train this pooler, a two-block Transformer, and a two-block AFT-simple model from scratch at about 100,000 parameters each. We measure character perplexity on Tiny Shakespeare and \emph{Alice's Adventures in Wonderland}, and exact key--value recall as the number of stored pairs increases. \input{fresh-abstract.tex}
 \end{abstract}
 
 \section{A single memory vector}
@@ -28,44 +33,45 @@ a &= \LN_{\rm hid}\bigl(\gelu(Wz+b)\bigr),\\
 \end{align}
 Here \(W\in\mathbb{R}^{h\times d}\), \(h\leq d\), and \(c\in\mathbb{R}^V\). In the last line, \(E_{:,1:h}\) denotes the first \(h\) columns of \(E\). The remaining columns are used only on input. There is no separate output weight matrix, and neither the rows of \(E\) nor the logits are normalized. The three LayerNorms act independently across their feature dimensions, with learned scales and biases and \(\epsilon=10^{-5}\). The last token is excluded from the sum. The implementation multiplies its embedding into each term before summing, which is equivalent in exact arithmetic.
 
-The parameter count is \((C+V+4)d+(d+3)h+V\). The pooled feature computation for one prefix is \(O(Ld)\), and the readout costs \(O(dh+Vh)\). With fixed position indices, the sum can be updated by adding one term when a new token arrives. Our experiments use full prefixes and do not time incremental generation.
+The parameter count is \((C+V+4)d+(d+3)h+V\). Computing the pooled vector for one prefix costs \(O(Ld)\), and the readout costs \(O(dh+Vh)\). With fixed position indices, the sum can be updated by adding one term when a new token arrives. Our experiments use full prefixes and do not time incremental generation.
 
-The model combines multiplication and summation, operations used in hyperdimensional computing and sum-based set models \cite{kanerva,zaheer}. Absolute positions let the pooler distinguish order. Output weight tying is established in language modeling \cite{press,inan}. The question here is how the combined design behaves in small models, especially when each query has to recover one association from the same memory.
+The model combines multiplication and summation, operations used in hyperdimensional computing and sum-based set models \cite{kanerva,zaheer}. Absolute positions let the pooler distinguish order. Output weight tying is established in language modeling \cite{press,inan}. Associative recall is an established test of context use \cite{zoology}. Here each input has one query; at evaluation we sweep the queries one at a time, rather than predicting several values in one pass.
 
 \section{Comparison}
 \paragraph{Models.}
-The Transformer uses two causal pre-normalized residual blocks with width 64, four attention heads, sinusoidal positions, and GELU feed-forward layers \cite{vaswani}. The AFT-simple baseline replaces attention with a causal, channelwise weighted average of values gated by the current token \cite{aft}; it uses the same two-block scaffold and parameter count as the Transformer. Both baselines use independent input and output weights. Within each task, trainable parameter counts differ by at most 68 (Table~\ref{tab:sizes}). The pooler has \(d=280\) on text and \(d=256\) on recall; the task-specific hidden widths are chosen under the parameter budget.
+The Transformer uses two causal pre-normalized residual blocks with width 64, four attention heads, sinusoidal positions, and GELU feed-forward layers \cite{vaswani}. The AFT-simple baseline replaces attention with a causal, channelwise weighted average of values gated by the current token \cite{aft}; it uses the same two-block scaffold and parameter count as the Transformer. Both baselines apply a final normalization and an untied linear readout to the last position. Within each task, trainable parameter counts differ by at most 68 (Table~\ref{tab:sizes}). The pooler has \(d=280\) on text and \(d=256\) on recall; the task-specific hidden widths are chosen under the parameter budget.
 
 \paragraph{Training.}
-Every model starts from fresh random weights. We use seeds 3--5, Adam (learning rate \(3\times 10^{-4}\), \(\beta_1=0.9\), \(\beta_2=0.999\), \(\epsilon=10^{-8}\)), and batches of 64. Within a task and seed, all models receive prefixes of the same training stream. One experiment runs at a time on a cloud CPU (AMD EPYC 9V74, nine logical CPUs available), rotating model order by seed. Elapsed wall-clock training time includes batch generation, input transfer, and synchronized updates in chunks of 20; compilation, discarded warm-up, and evaluation are excluded. Each timed result is the first completed chunk at or beyond its budget. We also evaluate at 10,000 updates to separate equal training exposure from the number of updates a model fits into a time budget.
+Every model starts from fresh random weights. We use seeds 3--5, Adam (learning rate \(3\times 10^{-4}\), \(\beta_1=0.9\), \(\beta_2=0.999\), \(\epsilon=10^{-8}\)), and batches of 64. Within a task and seed, all models receive prefixes of the same training stream. One experiment runs at a time on a cloud CPU (AMD EPYC 9V74, nine logical CPUs available), rotating model order by seed. Elapsed wall-clock training time includes batch generation, input transfer, and synchronized updates in chunks of 20; compilation, discarded warm-up, and evaluation are excluded. Each timed result is the first completed chunk at or beyond its budget. At 10,000 updates, all models have seen the same examples within each seed. This compares equal training exposure, not equal compute.
 
 \paragraph{Text.}
-We use Tiny Shakespeare \cite{shakespeare} and the Project Gutenberg edition of \emph{Alice's Adventures in Wonderland} \cite{alice}, with contiguous 80/10/10 splits. The input is 32 characters and the target is the next character. Shakespeare uses the corpus vocabulary; Alice uses the training vocabulary plus an unknown-character symbol. We report perplexity over every valid window in the test split. Training windows are sampled from the training split.
+We use Tiny Shakespeare \cite{shakespeare} and the Project Gutenberg edition of \emph{Alice's Adventures in Wonderland} \cite{alice}, with contiguous 80/10/10 splits. Each input has 32 characters and one next-character target. Training windows are sampled with replacement. Shakespeare uses the corpus vocabulary; Alice uses the training vocabulary plus an unknown-character symbol. We score every window contained in the test split: 111,508 for Shakespeare and 14,403 for Alice.
 
 \paragraph{Recall.}
-Each example contains 5, 10, or 20 pairs with equal probability. The keys are distinct draws from 32 symbols; values are independent draws from 16 disjoint symbols. The query occupies the last of 41 positions. Padding fills the unused positions between the pairs and the query and remains visible to every model. At test time we ask every key in the same 4,096 new memories per load. We report both the fraction of keys answered correctly and the fraction of memories with every answer correct. To check whether the models use the query, we compare per-key accuracy with an oracle that sees the memory but not the query and always returns its most frequent value.
+Each example contains 5, 10, or 20 pairs with equal probability. Keys are distinct draws from 32 symbols; values are independent draws from 16 other symbols. Keys and values alternate, and the query is a uniformly sampled stored key placed last in the 41-token input. All models score the full 96-symbol vocabulary. Padding fills the unused positions between the pairs and the query and remains visible to every model. At test time we ask every key in the same 4,096 new memories per load. We report both the fraction of keys answered correctly and the fraction of memories with every answer correct. An oracle that always returns the most frequent stored value sets the per-key ceiling for predictions that stay fixed across queries within a memory. We also measure how often changing the query changes the top prediction.
 
 \section{Results}
 \input{fresh-results.tex}
 \input{fresh-discussion.tex}
 
 \section{Limitations}
-The corpora are small English books and test windows overlap. Recall uses synthetic pairs at loads seen during training; the results do not establish recall on natural text or at unseen loads. More pairs also mean fewer padding positions. The experiments compare complete architectures under shared optimizer settings; they do not isolate tying, normalization, or parameter allocation. CPU timings cover one implementation and one machine, with a single next-token target per sequence.
+The two English corpora are small, with overlapping test windows. Recall uses synthetic pairs at loads seen during training; the results do not establish recall on natural text or at unseen loads. More pairs also mean fewer padding positions. The experiments compare complete architectures under shared optimizer settings; they do not isolate tying, normalization, or parameter allocation. CPU timings cover one implementation per model on one machine. The text benchmark gives one target per window for every model; it does not test training that predicts at every position in one pass.
 
 \paragraph{Reproducibility.}
-The \texttt{anc/tied-study} directory contains the benchmark, run configuration, per-seed results, and table generator. All results in this manuscript are from that experiment.
+The \href{https://github.com/ivandustin/pooling/tree/dev/tied-norm-paper/anc/tied-study}{\texttt{anc/tied-study}} directory contains the benchmark, run configuration, per-seed results, and table generator.
 
 \paragraph{Use of generative AI.}
 OpenAI's ChatGPT helped draft the manuscript and prepare and run the benchmarks. The author is responsible for the manuscript and its claims.
 
 \begin{thebibliography}{9}
-\bibitem{vaswani} A. Vaswani et al. Attention is all you need. \emph{NeurIPS}, 2017. \url{https://arxiv.org/abs/1706.03762}
-\bibitem{aft} S. Zhai et al. An attention free Transformer. 2021. \url{https://arxiv.org/abs/2105.14103}
-\bibitem{zaheer} M. Zaheer et al. Deep sets. \emph{NeurIPS}, 2017. \url{https://arxiv.org/abs/1703.06114}
-\bibitem{kanerva} P. Kanerva. Hyperdimensional computing. \emph{Cognitive Computation}, 1:139--159, 2009. \url{https://doi.org/10.1007/s12559-009-9009-8}
-\bibitem{press} O. Press and L. Wolf. Using the output embedding to improve language models. \emph{EACL}, 2017. \url{https://aclanthology.org/E17-2025/}
-\bibitem{inan} H. Inan, K. Khosravi, and R. Socher. Tying word vectors and word classifiers: A loss framework for language modeling. \emph{ICLR}, 2017. \url{https://arxiv.org/abs/1611.01462}
-\bibitem{shakespeare} A. Karpathy. Tiny Shakespeare dataset. \texttt{char-rnn}. \url{https://github.com/karpathy/char-rnn/tree/master/data/tinyshakespeare}
-\bibitem{alice} L. Carroll. Alice's Adventures in Wonderland. Project Gutenberg eBook no. 11. \url{https://www.gutenberg.org/ebooks/11}
+\bibitem{vaswani} A. Vaswani et al. \href{https://arxiv.org/abs/1706.03762}{Attention is all you need}. \emph{NeurIPS}, 2017.
+\bibitem{aft} S. Zhai et al. \href{https://arxiv.org/abs/2105.14103}{An attention free Transformer}. 2021.
+\bibitem{zaheer} M. Zaheer et al. \href{https://arxiv.org/abs/1703.06114}{Deep sets}. \emph{NeurIPS}, 2017.
+\bibitem{kanerva} P. Kanerva. \href{https://doi.org/10.1007/s12559-009-9009-8}{Hyperdimensional computing}. \emph{Cognitive Computation}, 1:139--159, 2009.
+\bibitem{press} O. Press and L. Wolf. \href{https://aclanthology.org/E17-2025/}{Using the output embedding to improve language models}. \emph{EACL}, 2017.
+\bibitem{inan} H. Inan, K. Khosravi, and R. Socher. \href{https://arxiv.org/abs/1611.01462}{Tying word vectors and word classifiers: A loss framework for language modeling}. \emph{ICLR}, 2017.
+\bibitem{zoology} S. Arora et al. \href{https://proceedings.iclr.cc/paper_files/paper/2024/hash/448fc91f669c15d10364ee01d512cc10-Abstract-Conference.html}{Zoology: Measuring and improving recall in efficient language models}. \emph{ICLR}, 2024.
+\bibitem{shakespeare} A. Karpathy. \href{https://github.com/karpathy/char-rnn/tree/master/data/tinyshakespeare}{Tiny Shakespeare dataset}. \texttt{char-rnn}.
+\bibitem{alice} L. Carroll. \href{https://www.gutenberg.org/ebooks/11}{Alice's Adventures in Wonderland}. Project Gutenberg eBook no. 11.
 \end{thebibliography}
 \end{document}
