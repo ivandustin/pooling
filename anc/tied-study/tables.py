@@ -18,7 +18,7 @@ def stats(xs, digits=2):
 
 def table(caption, label, columns, header, rows):
     return "\n".join([
-        r"\begin{table}[htbp]", r"\centering\small",
+        r"\begin{table}[H]", r"\centering\small",
         rf"\caption{{{caption}}}", rf"\label{{{label}}}",
         rf"\begin{{tabular}}{{{columns}}}", r"\toprule", " & ".join(header) + ROW,
         r"\midrule", *(" & ".join(row) + ROW for row in rows),
@@ -32,7 +32,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("."))
     args = parser.parse_args()
     cfg = json.loads((args.results / "config.json").read_text())
-    assert not cfg["smoke"]
+    assert not cfg["smoke"] and cfg["baseline_readout"] == "tied_with_bias"
     assert cfg["seeds"] == [3, 4, 5]
     assert cfg["batch"] == 64 and cfg["lr"] == 3e-4
     rows = {}
@@ -95,7 +95,7 @@ def main():
                           [f'{mean(values("recall", m, budget, "accuracy", load)):.2f} / '
                            f'{mean(values("recall", m, budget, "all_correct", load)):.2f}'
                            for m in MODELS])
-    tex += table(r"Mixed-load recall: per-key accuracy / complete-memory accuracy (\%), averaged over three seeds. Each seed uses the same 4,096 memories per load.",
+    tex += table(r"Mixed-load recall: per-key accuracy / complete-memory accuracy (\%), averaged over three seeds. All runs use the same 4,096 memories per load.",
                  "tab:recall", "lrrrr", ["Budget", "Pairs"] + models, recall)
 
     timing = []
@@ -103,7 +103,7 @@ def main():
         timing.append([NAMES[task], BUDGETS[budget]] + [
             f'{mean(r["points"][budget]["updates"] for r in selection(task, m)):,.0f}' for m in MODELS
         ])
-    tex += table("Mean optimizer updates reached within each elapsed-time budget.",
+    tex += table("Mean optimizer updates at the first completed training chunk at or after each elapsed-time cutoff.",
                  "tab:speed", "llrrr", ["Task", "Budget"] + models, timing)
     (args.out / "fresh-results.tex").write_text(tex)
     for load in [5, 10, 20]:

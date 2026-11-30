@@ -2,13 +2,8 @@
 \usepackage[hmargin=1in,vmargin=0.85in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype}
-\usepackage{amsmath,amssymb,booktabs}
+\usepackage{amsmath,amssymb,booktabs,float,graphicx}
 \usepackage[hidelinks]{hyperref}
-\setcounter{topnumber}{4}
-\setcounter{totalnumber}{4}
-\renewcommand{\topfraction}{0.9}
-\renewcommand{\textfraction}{0.1}
-\setlength{\floatsep}{10pt plus 2pt minus 2pt}
 \title{One Vector, Shared Weights:\\A Pooling Model for Prediction and Recall}
 \author{Ivan Dustin Bilon}
 \date{}
@@ -33,16 +28,16 @@ a &= \LN_{\rm hid}\bigl(\gelu(Wz+b)\bigr),\\
 \end{align}
 Here \(W\in\mathbb{R}^{h\times d}\), \(h\leq d\), and \(c\in\mathbb{R}^V\). In the last line, \(E_{:,1:h}\) denotes the first \(h\) columns of \(E\). The remaining columns are used only on input. There is no separate output weight matrix, and neither the rows of \(E\) nor the logits are normalized. The three LayerNorms act independently across their feature dimensions, with learned scales and biases and \(\epsilon=10^{-5}\). The last token is excluded from the sum. The implementation multiplies its embedding into each term before summing, which is equivalent in exact arithmetic.
 
-The parameter count is \((C+V+4)d+(d+3)h+V\). Computing the pooled vector for one prefix costs \(O(Ld)\), and the readout costs \(O(dh+Vh)\). With fixed position indices, the sum can be updated by adding one term when a new token arrives. Our experiments use full prefixes and do not time incremental generation.
+The parameter count is \((C+V+4)d+(d+3)h+V\). Computing the pooled vector for one prefix costs \(O(Ld)\), and the readout costs \(O(dh+Vh)\). With fixed position indices, the sum can be updated by adding one term when a new token arrives. Our experiments use full prefixes and do not time incremental generation or cached queries against a fixed memory.
 
-The model combines multiplication and summation, operations used in hyperdimensional computing and sum-based set models \cite{kanerva,zaheer}. Absolute positions let the pooler distinguish order. Output weight tying is established in language modeling \cite{press,inan}. Associative recall is an established test of context use \cite{zoology}. Here each input has one query; at evaluation we sweep the queries one at a time, rather than predicting several values in one pass.
+The model combines multiplication and summation, operations used in hyperdimensional computing and sum-based set models \cite{kanerva,zaheer}. AFT-simple also gates a summary elementwise, but it computes a separate, normalized weighted average of values at each prefix position in each block \cite{aft}. In a causal implementation, AFT-simple can update two running sums per block: weighted values and their weights. The pooler instead stores one position-aware sum that excludes the final token and uses that token to gate the sum once at readout. Absolute positions let the pooler distinguish order. Output weight tying is established in language modeling \cite{press,inan}. Associative recall is an established test of context use \cite{zoology}. Our task is single-query recall: each input contains one query, and at evaluation we repeat the forward pass with each stored key. It does not test multi-query recall in one pass.
 
 \section{Comparison}
 \paragraph{Models.}
-The Transformer uses two causal pre-normalized residual blocks with width 64, four attention heads, sinusoidal positions, and GELU feed-forward layers \cite{vaswani}. The AFT-simple baseline replaces attention with a causal, channelwise weighted average of values gated by the current token \cite{aft}; it uses the same two-block scaffold and parameter count as the Transformer. Both baselines apply a final normalization and an untied linear readout to the last position. Within each task, trainable parameter counts differ by at most 68 (Table~\ref{tab:sizes}). The pooler has \(d=280\) on text and \(d=256\) on recall; the task-specific hidden widths are chosen under the parameter budget.
+The Transformer uses two causal pre-normalized residual blocks with width 64, four attention heads, sinusoidal positions, and GELU feed-forward layers \cite{vaswani}. The AFT-simple baseline replaces attention with a causal, channelwise weighted average of values gated by the current token \cite{aft}; it uses the same two-block scaffold and parameter count as the Transformer. Both baselines normalize the last position and score tokens with the transpose of the input embedding table plus a separate output bias. The saved parameters widen the feed-forward layers while retaining the same budget (Table~\ref{tab:sizes}). The pooler has \(d=280\) on text and \(d=256\) on recall; the task-specific hidden widths are chosen under the parameter budget.
 
 \paragraph{Training.}
-Every model starts from fresh random weights. We use seeds 3--5, Adam (learning rate \(3\times 10^{-4}\), \(\beta_1=0.9\), \(\beta_2=0.999\), \(\epsilon=10^{-8}\)), and batches of 64. Within a task and seed, all models receive prefixes of the same training stream. One experiment runs at a time on a cloud CPU (AMD EPYC 9V74, nine logical CPUs available), rotating model order by seed. Elapsed wall-clock training time includes batch generation, input transfer, and synchronized updates in chunks of 20; compilation, discarded warm-up, and evaluation are excluded. Each timed result is the first completed chunk at or beyond its budget. At 10,000 updates, all models have seen the same examples within each seed. This compares equal training exposure, not equal compute.
+Every model starts from fresh random weights. We use seeds 3--5, Adam (learning rate \(3\times 10^{-4}\), \(\beta_1=0.9\), \(\beta_2=0.999\), \(\epsilon=10^{-8}\)), and batches of 64. Within a task and seed, all models receive prefixes of the same training stream. For the timed benchmark, one experiment runs at a time on a cloud CPU (AMD EPYC 9V74, nine logical CPUs available), rotating model order by seed. Elapsed wall-clock training time includes batch generation, input transfer, and synchronized updates in chunks of 20; compilation, discarded warm-up, and evaluation are excluded. Each timed result is the first completed chunk at or beyond its budget. At 10,000 updates, all models have seen the same examples within each seed. This compares equal training exposure, not equal compute. A recall-only follow-up starts from the same random initialization and uses the same training stream for each run, scoring at exactly 10,000, 20,000, 30,000, and 45,000 updates. We check the 10,000-update scores against the original benchmark.
 
 \paragraph{Text.}
 We use Tiny Shakespeare \cite{shakespeare} and the Project Gutenberg edition of \emph{Alice's Adventures in Wonderland} \cite{alice}, with contiguous 80/10/10 splits. Each input has 32 characters and one next-character target. Training windows are sampled with replacement. Shakespeare uses the corpus vocabulary; Alice uses the training vocabulary plus an unknown-character symbol. We score every window contained in the test split: 111,508 for Shakespeare and 14,403 for Alice.
@@ -53,12 +48,13 @@ Each example contains 5, 10, or 20 pairs with equal probability. Keys are distin
 \section{Results}
 \input{fresh-results.tex}
 \input{fresh-discussion.tex}
+\input{matched-recall.tex}
 
 \section{Limitations}
 The two English corpora are small, with overlapping test windows. Recall uses synthetic pairs at loads seen during training; the results do not establish recall on natural text or at unseen loads. More pairs also mean fewer padding positions. The experiments compare complete architectures under shared optimizer settings; they do not isolate tying, normalization, or parameter allocation. CPU timings cover one implementation per model on one machine. The text benchmark gives one target per window for every model; it does not test training that predicts at every position in one pass.
 
 \paragraph{Reproducibility.}
-The \href{https://github.com/ivandustin/pooling/tree/dev/tied-norm-paper/anc/tied-study}{\texttt{anc/tied-study}} directory contains the benchmark, run configuration, per-seed results, and table generator.
+The \href{https://github.com/ivandustin/pooling/tree/dev/tied-baselines/anc/tied-study}{\texttt{anc/tied-study}} directory contains the benchmark, run configuration, per-seed results, and scripts to rerun the experiments and regenerate the tables and recall curves.
 
 \paragraph{Use of generative AI.}
 OpenAI's ChatGPT helped draft the manuscript and prepare and run the benchmarks. The author is responsible for the manuscript and its claims.

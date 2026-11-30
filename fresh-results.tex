@@ -1,4 +1,4 @@
-\begin{table}[htbp]
+\begin{table}[H]
 \centering\small
 \caption{Trainable parameters, with feed-forward hidden width in parentheses. For the baselines the width is per block.}
 \label{tab:sizes}
@@ -6,13 +6,13 @@
 \toprule
 Task & Pooler & Transformer & AFT-simple \\
 \midrule
-Shakespeare & 99,944 (253) & 99,967 (223) & 99,967 (223) \\
-Alice & 99,932 (247) & 99,967 (220) & 99,967 (220) \\
-Recall & 99,906 (246) & 99,838 (207) & 99,838 (207) \\
+Shakespeare & 99,944 (253) & 99,935 (239) & 99,935 (239) \\
+Alice & 99,932 (247) & 99,809 (237) & 99,809 (237) \\
+Recall & 99,906 (246) & 99,886 (231) & 99,886 (231) \\
 \bottomrule
 \end{tabular}
 \end{table}
-\begin{table}[htbp]
+\begin{table}[H]
 \centering\small
 \caption{Test perplexity (lower is better): mean and sample standard deviation across three seeds.}
 \label{tab:perplexity}
@@ -20,45 +20,45 @@ Recall & 99,906 (246) & 99,838 (207) & 99,838 (207) \\
 \toprule
 Corpus & Budget & Pooler & Transformer & AFT-simple \\
 \midrule
-Shakespeare & 60 seconds & \pmv{7.639}{0.112} & \pmv{8.637}{0.240} & \pmv{8.312}{0.089} \\
-Shakespeare & 10,000 updates & \pmv{7.680}{0.107} & \pmv{7.296}{0.150} & \pmv{7.400}{0.011} \\
-Alice & 60 seconds & \pmv{6.797}{0.094} & \pmv{7.136}{0.142} & \pmv{6.799}{0.127} \\
-Alice & 10,000 updates & \pmv{6.777}{0.088} & \pmv{5.630}{0.097} & \pmv{5.683}{0.051} \\
+Shakespeare & 60 seconds & \pmv{7.700}{0.094} & \pmv{8.595}{0.072} & \pmv{8.301}{0.164} \\
+Shakespeare & 10,000 updates & \pmv{7.680}{0.107} & \pmv{7.309}{0.150} & \pmv{7.295}{0.032} \\
+Alice & 60 seconds & \pmv{6.799}{0.075} & \pmv{7.175}{0.173} & \pmv{6.839}{0.208} \\
+Alice & 10,000 updates & \pmv{6.777}{0.088} & \pmv{5.626}{0.041} & \pmv{5.692}{0.043} \\
 \bottomrule
 \end{tabular}
 \end{table}
-\begin{table}[htbp]
+\begin{table}[H]
 \centering\small
-\caption{Mixed-load recall: per-key accuracy / complete-memory accuracy (\%), averaged over three seeds. Each seed uses the same 4,096 memories per load.}
+\caption{Mixed-load recall: per-key accuracy / complete-memory accuracy (\%), averaged over three seeds. All runs use the same 4,096 memories per load.}
 \label{tab:recall}
 \begin{tabular}{lrrrr}
 \toprule
 Budget & Pairs & Pooler & Transformer & AFT-simple \\
 \midrule
-60 seconds & 5 & 37.59 / 0.12 & 29.90 / 0.00 & 29.83 / 0.00 \\
- & 10 & 25.83 / 0.00 & 22.29 / 0.00 & 21.93 / 0.00 \\
- & 20 & 17.41 / 0.00 & 16.05 / 0.00 & 15.82 / 0.00 \\
-300 seconds & 5 & 99.99 / 99.93 & 29.84 / 0.00 & 30.34 / 0.00 \\
- & 10 & 96.68 / 72.44 & 22.25 / 0.00 & 22.60 / 0.00 \\
- & 20 & 60.77 / 0.00 & 16.41 / 0.00 & 16.70 / 0.00 \\
-10,000 updates & 5 & 40.10 / 0.16 & 29.44 / 0.00 & 29.82 / 0.00 \\
- & 10 & 25.58 / 0.00 & 22.15 / 0.00 & 22.38 / 0.00 \\
- & 20 & 17.50 / 0.00 & 16.52 / 0.00 & 16.61 / 0.00 \\
+60 seconds & 5 & 34.27 / 0.10 & 30.24 / 0.00 & 28.95 / 0.00 \\
+ & 10 & 23.38 / 0.00 & 22.18 / 0.00 & 21.48 / 0.00 \\
+ & 20 & 16.71 / 0.00 & 15.32 / 0.00 & 15.62 / 0.00 \\
+300 seconds & 5 & 99.99 / 99.94 & 30.21 / 0.00 & 30.30 / 0.01 \\
+ & 10 & 96.53 / 71.65 & 22.49 / 0.00 & 22.70 / 0.00 \\
+ & 20 & 60.89 / 0.01 & 16.61 / 0.00 & 16.87 / 0.00 \\
+10,000 updates & 5 & 40.10 / 0.16 & 29.68 / 0.00 & 29.94 / 0.00 \\
+ & 10 & 25.58 / 0.00 & 21.89 / 0.00 & 22.45 / 0.00 \\
+ & 20 & 17.50 / 0.00 & 16.30 / 0.00 & 16.65 / 0.00 \\
 \bottomrule
 \end{tabular}
 \end{table}
-\begin{table}[htbp]
+\begin{table}[H]
 \centering\small
-\caption{Mean optimizer updates reached within each elapsed-time budget.}
+\caption{Mean optimizer updates at the first completed training chunk at or after each elapsed-time cutoff.}
 \label{tab:speed}
 \begin{tabular}{llrrr}
 \toprule
 Task & Budget & Pooler & Transformer & AFT-simple \\
 \midrule
-Shakespeare & 60 seconds & 10,560 & 3,180 & 3,920 \\
-Alice & 60 seconds & 10,073 & 3,347 & 3,907 \\
-Recall & 60 seconds & 9,447 & 2,607 & 3,460 \\
-Recall & 300 seconds & 44,913 & 13,347 & 17,687 \\
+Shakespeare & 60 seconds & 10,033 & 3,147 & 3,833 \\
+Alice & 60 seconds & 10,747 & 3,160 & 3,993 \\
+Recall & 60 seconds & 8,647 & 2,547 & 3,447 \\
+Recall & 300 seconds & 45,387 & 12,633 & 17,180 \\
 \bottomrule
 \end{tabular}
 \end{table}
