@@ -1,0 +1,28 @@
+\paragraph{Recall at matched updates.}
+Figure~\ref{fig:matched-recall} shows the learning curves for the original
+mixed-load task with the same number of optimizer updates for each model.
+Table~\ref{tab:matched-recall} gives the final scores. This comparison holds
+training examples fixed; it does not hold runtime or compute fixed.
+
+The pooler recalls every value in 93.55\% of five-pair memories at
+20,000 updates and 99.94\% at 45,000. At ten pairs, complete recall
+rises from 4.24\% at 20,000 updates to 71.66\% at 45,000. At twenty
+pairs, per-key accuracy reaches 60.37\%, but only one of 12,288
+model--memory evaluations is fully correct.
+Ten-pair complete recall ranges from 51.42\% to 84.72\% across seeds at
+45,000 updates. Neither baseline completes a memory at that checkpoint.
+Their mean per-key scores stay near the query-blind ceiling. Matching
+updates therefore preserves the recall gap in this setup, but does not
+establish what the baselines would learn with different training settings
+or more updates. The largest difference from the original 10,000-update
+recall metrics is 0.0049 percentage points.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{matched-recall-curve.pdf}
+\caption{Recall at matched optimizer updates, averaged over three seeds on
+the same 4,096 held-out memories per load. Each key is queried in its own
+forward pass.}
+\label{fig:matched-recall}
+\end{figure}
+\input{matched-recall-table.tex}

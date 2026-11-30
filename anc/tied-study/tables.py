@@ -103,7 +103,7 @@ def main():
         timing.append([NAMES[task], BUDGETS[budget]] + [
             f'{mean(r["points"][budget]["updates"] for r in selection(task, m)):,.0f}' for m in MODELS
         ])
-    tex += table("Mean optimizer updates reached within each elapsed-time budget.",
+    tex += table("Mean optimizer updates at the first completed training chunk at or after each elapsed-time cutoff.",
                  "tab:speed", "llrrr", ["Task", "Budget"] + models, timing)
     (args.out / "fresh-results.tex").write_text(tex)
     for load in [5, 10, 20]:
