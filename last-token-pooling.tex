@@ -54,7 +54,7 @@ Each example contains 5, 10, or 20 pairs with equal probability. Keys are distin
 The two English corpora are small, with overlapping test windows. Recall uses synthetic pairs at loads seen during training; the results do not establish recall on natural text or at unseen loads. More pairs also mean fewer padding positions. The experiments compare complete architectures under shared optimizer settings; they do not isolate tying, normalization, or parameter allocation. CPU timings cover one implementation per model on one machine. The text benchmark gives one target per window for every model; it does not test training that predicts at every position in one pass.
 
 \paragraph{Reproducibility.}
-The \href{https://github.com/ivandustin/pooling/tree/dev/tied-baselines/anc/tied-study}{\texttt{anc/tied-study}} directory contains the benchmark, run configuration, per-seed results, and scripts to rerun the experiments and regenerate the tables and recall curves.
+The \href{https://github.com/ivandustin/pooling/tree/39b7fcab5f017db9228c1064f0d47a3b6870d49d/anc/tied-study}{\texttt{anc/tied-study}} directory contains the benchmark, run configuration, per-seed results, and scripts to rerun the experiments and regenerate the tables and recall curves.
 
 \paragraph{Use of generative AI.}
 OpenAI's ChatGPT helped draft the manuscript and prepare and run the benchmarks. The author is responsible for the manuscript and its claims.
